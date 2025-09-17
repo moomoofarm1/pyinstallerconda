@@ -12,7 +12,7 @@ call venv\Scripts\activate.bat
 
 REM Install dependencies
 echo Installing dependencies...
-pip install --upgrade pip
+python -m pip install --upgrade pip
 pip install -r requirements.txt
 
 REM Clean previous builds
@@ -22,7 +22,7 @@ if exist "dist" rmdir /s /q dist
 
 REM Build with PyInstaller
 echo Building executable...
-pyinstaller main.spec
+python -m PyInstaller main.spec
 
 echo Build complete! Executable is in dist/ folder.
 

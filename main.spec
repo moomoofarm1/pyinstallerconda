@@ -7,11 +7,17 @@ block_cipher = None
 
 # Collect all label-studio data files and submodules
 label_studio_datas = collect_data_files('label_studio')
-label_studio_ml_datas = collect_data_files('label_studio_ml')
+
+# Try to collect label-studio-ml data files and imports
+try:
+    label_studio_ml_datas = collect_data_files('label_studio_ml')
+    label_studio_ml_imports = collect_submodules('label_studio_ml')
+except:
+    label_studio_ml_datas = []
+    label_studio_ml_imports = []
 
 # Collect hidden imports
 label_studio_imports = collect_submodules('label_studio')
-label_studio_ml_imports = collect_submodules('label_studio_ml')
 
 # Additional hidden imports that might be needed
 hidden_imports = [

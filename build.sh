@@ -22,7 +22,7 @@ rm -rf build dist
 
 # Build with PyInstaller
 echo "Building executable..."
-pyinstaller main.spec
+python -m PyInstaller main.spec
 
 echo "Build complete! Executable is in dist/ folder."
 

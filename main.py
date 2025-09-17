@@ -55,7 +55,14 @@ class LabelStudioLauncher:
         """Start Label Studio ML backend"""
         try:
             print("Starting Label Studio ML backend...")
-            cmd = [sys.executable, "-m", "label_studio_ml.server"]
+            # Try the newer label-studio-ml package first
+            try:
+                import label_studio_ml
+                cmd = [sys.executable, "-m", "label_studio_ml.server"]
+            except ImportError:
+                print("label-studio-ml not available, skipping ML backend...")
+                return True  # Continue without ML backend
+
             self.backend_process = subprocess.Popen(
                 cmd,
                 stdout=subprocess.PIPE,
@@ -67,7 +74,8 @@ class LabelStudioLauncher:
             return True
         except Exception as e:
             print(f"Failed to start backend: {e}")
-            return False
+            print("Continuing without ML backend...")
+            return True  # Don't fail the entire application
 
     def monitor_processes(self):
         """Monitor processes and restart if needed"""
