@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """
 PyInstaller Label Studio Launcher
-Starts Label Studio frontend and ML backend as subprocesses
+Starts Label Studio frontend and ML backend as threads
 """
 
-import subprocess
 import sys
 import time
-import os
 import signal
 import atexit
 import threading
@@ -16,87 +14,114 @@ from pathlib import Path
 
 class LabelStudioLauncher:
     def __init__(self):
-        self.frontend_process = None
-        self.backend_process = None
-        self.processes = []
+        self.frontend_thread = None
+        self.backend_thread = None
+        self.threads = []
+        self.shutdown_event = threading.Event()
 
     def cleanup(self):
-        """Clean up all spawned processes"""
-        print("Cleaning up processes...")
-        for process in self.processes:
-            try:
-                if process.poll() is None:  # Process is still running
-                    process.terminate()
-                    time.sleep(2)
-                    if process.poll() is None:  # Still running, force kill
-                        process.kill()
-            except Exception as e:
-                print(f"Error cleaning up process: {e}")
+        """Clean up all threads"""
+        print("Cleaning up threads...")
+        self.shutdown_event.set()
 
-    def start_frontend(self):
-        """Start Label Studio frontend"""
+        # Wait for threads to finish
+        for thread in self.threads:
+            try:
+                if thread.is_alive():
+                    thread.join(timeout=5)
+            except Exception as e:
+                print(f"Error cleaning up thread: {e}")
+
+    def run_frontend(self):
+        """Run Label Studio frontend in thread"""
         try:
             print("Starting Label Studio frontend...")
-            cmd = [sys.executable, "-m", "label_studio.server"]
-            self.frontend_process = subprocess.Popen(
-                cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True
-            )
-            self.processes.append(self.frontend_process)
-            print(f"Frontend started with PID: {self.frontend_process.pid}")
-            return True
+
+            # Import and run Label Studio server directly
+            from label_studio.core.wsgi import application
+            from django.core.management import execute_from_command_line
+            import os
+
+            # Set environment variables for Label Studio
+            os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'label_studio.core.settings.label_studio')
+            os.environ.setdefault('LABEL_STUDIO_HOST', '0.0.0.0')
+            os.environ.setdefault('LABEL_STUDIO_PORT', '8080')
+
+            # Run the server
+            sys.argv = ['manage.py', 'runserver', '0.0.0.0:8080', '--noreload']
+
+            print("Frontend started successfully")
+            execute_from_command_line(sys.argv)
+
         except Exception as e:
             print(f"Failed to start frontend: {e}")
-            return False
+            self.shutdown_event.set()
 
-    def start_backend(self):
-        """Start Label Studio ML backend"""
+    def run_backend(self):
+        """Run Label Studio ML backend in thread"""
         try:
             print("Starting Label Studio ML backend...")
-            # Try the newer label-studio-ml package first
+
+            # Try to import and run ML backend
             try:
                 import label_studio_ml
-                cmd = [sys.executable, "-m", "label_studio_ml.server"]
+                from label_studio_ml.server import app
+                import uvicorn
+
+                print("Backend started successfully")
+                uvicorn.run(app, host="0.0.0.0", port=9090, log_level="info")
+
             except ImportError:
                 print("label-studio-ml not available, skipping ML backend...")
-                return True  # Continue without ML backend
+                return
 
-            self.backend_process = subprocess.Popen(
-                cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True
-            )
-            self.processes.append(self.backend_process)
-            print(f"Backend started with PID: {self.backend_process.pid}")
-            return True
         except Exception as e:
             print(f"Failed to start backend: {e}")
             print("Continuing without ML backend...")
+
+    def start_frontend(self):
+        """Start Label Studio frontend thread"""
+        try:
+            self.frontend_thread = threading.Thread(target=self.run_frontend, daemon=True)
+            self.threads.append(self.frontend_thread)
+            self.frontend_thread.start()
+            print(f"Frontend thread started")
+            return True
+        except Exception as e:
+            print(f"Failed to start frontend thread: {e}")
+            return False
+
+    def start_backend(self):
+        """Start Label Studio ML backend thread"""
+        try:
+            self.backend_thread = threading.Thread(target=self.run_backend, daemon=True)
+            self.threads.append(self.backend_thread)
+            self.backend_thread.start()
+            print(f"Backend thread started")
+            return True
+        except Exception as e:
+            print(f"Failed to start backend thread: {e}")
+            print("Continuing without ML backend...")
             return True  # Don't fail the entire application
 
-    def monitor_processes(self):
-        """Monitor processes and restart if needed"""
-        while True:
+    def monitor_threads(self):
+        """Monitor threads and restart if needed"""
+        while not self.shutdown_event.is_set():
             try:
                 # Check frontend
-                if self.frontend_process and self.frontend_process.poll() is not None:
-                    print("Frontend process died, restarting...")
+                if self.frontend_thread and not self.frontend_thread.is_alive():
+                    print("Frontend thread died, restarting...")
                     self.start_frontend()
 
                 # Check backend
-                if self.backend_process and self.backend_process.poll() is not None:
-                    print("Backend process died, restarting...")
+                if self.backend_thread and not self.backend_thread.is_alive():
+                    print("Backend thread died, restarting...")
                     self.start_backend()
 
                 time.sleep(5)  # Check every 5 seconds
 
-            except KeyboardInterrupt:
-                break
             except Exception as e:
-                print(f"Error in process monitoring: {e}")
+                print(f"Error in thread monitoring: {e}")
                 time.sleep(5)
 
     def run(self):
@@ -105,8 +130,8 @@ class LabelStudioLauncher:
         atexit.register(self.cleanup)
 
         # Handle signals
-        signal.signal(signal.SIGINT, lambda s, f: self.cleanup() or sys.exit(0))
-        signal.signal(signal.SIGTERM, lambda s, f: self.cleanup() or sys.exit(0))
+        signal.signal(signal.SIGINT, lambda s, f: (self.cleanup(), sys.exit(0)))
+        signal.signal(signal.SIGTERM, lambda s, f: (self.cleanup(), sys.exit(0)))
 
         print("PyInstaller Label Studio Launcher")
         print("=" * 40)
@@ -129,12 +154,12 @@ class LabelStudioLauncher:
         print("\nPress Ctrl+C to stop all services")
 
         # Start monitoring in a separate thread
-        monitor_thread = threading.Thread(target=self.monitor_processes, daemon=True)
+        monitor_thread = threading.Thread(target=self.monitor_threads, daemon=True)
         monitor_thread.start()
 
         try:
             # Keep main thread alive
-            while True:
+            while not self.shutdown_event.is_set():
                 time.sleep(1)
         except KeyboardInterrupt:
             print("\nShutdown requested...")

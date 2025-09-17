@@ -3,3 +3,4 @@ label-studio-ml
 pyinstaller
 requests
 psutil
+uvicorn

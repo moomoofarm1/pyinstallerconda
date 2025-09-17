@@ -22,6 +22,7 @@ label_studio_imports = collect_submodules('label_studio')
 # Additional hidden imports that might be needed
 hidden_imports = [
     'label_studio.server',
+    'label_studio.core.wsgi',
     'label_studio_ml.server',
     'uvicorn',
     'fastapi',
@@ -31,6 +32,7 @@ hidden_imports = [
     'redis',
     'celery',
     'django',
+    'django.core.management',
     'psycopg2',
     'mysqlclient',
 ] + label_studio_imports + label_studio_ml_imports
